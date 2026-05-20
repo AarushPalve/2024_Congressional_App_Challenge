@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Health Diagnosis</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #f0f0f0;
+        }
+        .container {
+            max-width: 900px;
+            margin: auto;
+            padding: 20px;
+            background-color: #fff;
+            border-radius: 8px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+        }
+        h1, h2, button {
+            text-align: center;
+        }
+        .input-group {
+            margin-bottom: 15px;
+        }
+        .input-group label {
+            display: block;
+            margin-bottom: 5px;
+        }
+        .input-group select {
+            width: 100%;
+            padding: 8px;
+            box-sizing: border-box;
+        }
+        .btn {
+            display: inline-block;
+            padding: 10px 20px;
+            font-size: 16px;
+            color: #fff;
+            background-color: #007bff;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 10px 0;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 10px;
+            background-color: #e9ecef;
+            border-radius: 4px;
+        }
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container" id="titleScreen">
+        <h1>Smart Health Diagnosis</h1>
+        <button class="btn" onclick="startDiagnosis()">Start Diagnosis</button>
+    </div>
+
+    <div class="container hidden" id="inputScreen">
+        <h2>Enter Your Symptoms</h2>
+        <form id="symptomForm">
+            <div class="input-group">
+                <label for="symptom1">Symptom 1</label>
+                <select id="symptom1" name="symptom1" required></select>
+            </div>
+            <div class="input-group">
+                <label for="symptom2">Symptom 2</label>
+                <select id="symptom2" name="symptom2" required></select>
+            </div>
+            <div class="input-group">
+                <label for="symptom3">Symptom 3</label>
+                <select id="symptom3" name="symptom3" required></select>
+            </div>
+            <button class="btn" type="button" onclick="checkSymptoms()">Check Symptoms</button>
+        </form>
+    </div>
+
+    <div class="container hidden" id="resultScreen">
+        <h2>Top 5 Most Likely Diseases</h2>
+        <div id="results" class="result"></div>
+    </div>
+
+    <script>
+        function startDiagnosis() {
+            document.getElementById('titleScreen').classList.add('hidden');
+            document.getElementById('inputScreen').classList.remove('hidden');
+            hideUMLS();
+        }
+
+        async function loadSymptoms() {
+            const response = await fetch('Data.csv');
+            const data = await response.text();
+            const lines = data.split('\n');
+            const symptoms = lines[0].split(',').slice(1, -1).map(symptom => {
+                const parts = symptom.split('_');
+                return parts.length > 1 ? parts[1] : parts[0];
+            });
+
+            const dropdowns = [document.getElementById('symptom1'), document.getElementById('symptom2'), document.getElementById('symptom3')];
+            dropdowns.forEach(dropdown => {
+                symptoms.forEach(symptom => {
+                    if (symptom) {
+                        const option = document.createElement('option');
+                        option.value = symptom.toLowerCase();
+                        option.textContent = symptom;
+                        dropdown.appendChild(option);
+                    }
+                });
+            });
+        }
+
+        async function checkSymptoms() {
+            const symptom1 = document.getElementById('symptom1').value;
+            const symptom2 = document.getElementById('symptom2').value;
+            const symptom3 = document.getElementById('symptom3').value;
+            const userSymptoms = [symptom1.trim().toLowerCase(), symptom2.trim().toLowerCase(), symptom3.trim().toLowerCase()];
+
+            const response = await fetch('Data.csv');
+            const data = await response.text();
+            const lines = data.split('\n');
+            
+            const diseaseNames = lines.slice(1).map(line => line.split(',').slice(-1)[0].trim());
+            const diseases = lines.slice(1).map(line => {
+                const columns = line.split(',');
+                const parsedSymptoms = columns.slice(1, -1).map(symptom => symptom.trim().toLowerCase());
+                //console.log('Parsed Symptoms:', parsedSymptoms);  //Log parsed symptoms for each disease
+                return {
+                    cases: parseInt(columns[0], 10),
+                    symptoms: parsedSymptoms
+                };
+            });
+
+           // console.log('User Selected Symptoms:', userSymptoms);
+            
+            const diseaseScores = diseases.map((diseaseData, index) => {
+                const { cases, symptoms } = diseaseData;
+                const disease = diseaseNames[index];
+                //console.log(disease);
+                const score = userSymptoms.filter(symptom => {
+                    const isMatch = symptoms.includes(symptom);
+                    //console.log(`Checking if ${symptom} is in`, symptoms, 'Result:', isMatch);
+                    return isMatch;
+                }).length;
+                return { disease, score, cases };
+            });
+
+           // console.log('Disease Scores:', diseaseScores);
+            diseaseScores.sort((a, b) => b.score - a.score || b.cases - a.cases);
+            const mostLikelyDiseases = diseaseScores.slice(0, 5);
+
+            let resultText = "";
+            mostLikelyDiseases.forEach(d => {
+                const wikiLink = `https://en.wikipedia.org/wiki/${d.disease.replace(' ', '_')}`;
+                resultText += `<p>${d.disease} (Cases: ${d.cases}, Symptoms in Common: ${d.score}) - <a href="${wikiLink}" target="_blank">Learn More</a></p>`;
+            });
+
+            document.getElementById('inputScreen').classList.add('hidden');
+            document.getElementById('resultScreen').classList.remove('hidden');
+            document.getElementById('results').innerHTML = resultText;
+            hideUMLS();
+        }
+
+
+        function hideUMLS() {
+            const containers = document.querySelectorAll('.container');
+            const umlsRegex = /UMLS:\w{9}/g;
+            containers.forEach(container => {
+                container.innerHTML = container.innerHTML.replace(umlsRegex, '').replace(/\^/g, ' ');
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            loadSymptoms();
+            hideUMLS();
+        });
+    </script>
+</body>
+</html>
